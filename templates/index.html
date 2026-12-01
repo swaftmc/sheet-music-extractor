@@ -26,19 +26,27 @@
   <label>Audio or video file
     <input type="file" name="file" accept="audio/*,video/*" required>
   </label>
-  <label>Recording is
+  <label>Transcription backend
+    <select name="backend">
+      {% for backend in backends %}
+      <option value="{{ backend }}">{{ "Current single-instrument" if backend == "legacy" else "MuScriptor multi-instrument (MIDI only)" }}</option>
+      {% endfor %}
+    </select>
+    <small>MuScriptor requires Hugging Face login and acceptance of its CC BY-NC 4.0 model terms. First use downloads and caches weights; see the <a href="https://huggingface.co/MuScriptor/muscriptor-small" target="_blank" rel="noopener">model page</a> and README.</small>
+  </label>
+  <label data-legacy-only>Recording is
     <select name="source">
       <option value="piano">Piano (most accurate)</option>
       <option value="other">Solo instrument / voice (no backing)</option>
       <option value="lead">Song with backing: melody only</option>
     </select>
   </label>
-  <label>Output instrument
+  <label data-legacy-only>Output instrument
     <select name="instrument">
       {% for i in instruments %}<option value="{{ i }}">{{ i }}</option>{% endfor %}
     </select>
   </label>
-  <label>Tempo (BPM, blank = auto)
+  <label data-legacy-only>Tempo (BPM, blank = auto)
     <input type="number" name="bpm" min="30" max="300" placeholder="auto">
   </label>
   <button id="go">Transcribe</button>
@@ -56,25 +64,47 @@
 const form = document.getElementById("form"), status = document.getElementById("status"),
       go = document.getElementById("go"), actions = document.getElementById("actions");
 const osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay("sheet", { autoResize: true, drawTitle: true });
+const legacyOnly = [...form.querySelectorAll("[data-legacy-only]")];
+const backendSelect = form.elements.backend;
+function updateBackendControls() {
+  const legacy = backendSelect.value === "legacy";
+  legacyOnly.forEach((field) => {
+    field.hidden = !legacy;
+    field.querySelectorAll("select, input").forEach((input) => { input.disabled = !legacy; });
+  });
+}
+backendSelect.addEventListener("change", updateBackendControls);
+updateBackendControls();
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   go.disabled = true; actions.style.display = "none"; status.className = "";
-  status.textContent = {
-    piano: "Transcribing with the piano model... on CPU this takes about 1.5x the recording's length.",
-    lead: "Separating the melody from the backing, then transcribing... about 1-1.5x the recording's length.",
-  }[form.source.value] || "Transcribing... this can take a minute for long recordings.";
+  document.getElementById("sheet").replaceChildren();
+  status.textContent = backendSelect.value === "muscriptor"
+    ? "Transcribing with MuScriptor. The first run downloads and caches model weights; Hugging Face access and license acceptance are required."
+    : ({
+        piano: "Transcribing with the piano model... on CPU this takes about 1.5x the recording's length.",
+        lead: "Separating the melody from the backing, then transcribing... about 1-1.5x the recording's length.",
+      }[form.source.value] || "Transcribing... this can take a minute for long recordings.");
   try {
     const res = await fetch("/transcribe", { method: "POST", body: new FormData(form) });
     const data = await res.json().catch(() => ({ error: `Server error (${res.status})` }));
     if (!res.ok) throw new Error(data.error);
     const base = `/jobs/${data.job}/`;
-    await osmd.load(await (await fetch(base + "score.musicxml")).text());
-    osmd.render();
-    document.getElementById("xml").href = base + "score.musicxml?dl=1";
+    const xml = document.getElementById("xml");
+    if (data.has_musicxml) {
+      await osmd.load(await (await fetch(base + "score.musicxml")).text());
+      osmd.render();
+      xml.href = base + "score.musicxml?dl=1";
+      xml.hidden = false;
+    } else {
+      xml.hidden = true;
+    }
     document.getElementById("mid").href = base + "score.mid?dl=1";
     actions.style.display = "flex";
-    status.textContent = `${data.notes} notes detected at ${data.bpm} BPM for ${data.instrument}.`;
+    status.textContent = data.has_musicxml
+      ? `${data.notes} notes detected at ${data.bpm} BPM for ${data.instrument}.`
+      : "MuScriptor produced a multi-instrument MIDI file. MusicXML preview is not available for this backend.";
   } catch (err) {
     status.className = "error"; status.textContent = err.message;
   } finally { go.disabled = false; }

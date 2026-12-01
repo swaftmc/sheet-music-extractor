@@ -31,6 +31,40 @@ The last line downloads the 164 MB piano model (Kong et al., "High-resolution Pi
 
 Open http://127.0.0.1:5000.
 
+## Optional multi-instrument experiment
+
+Choose **MuScriptor multi-instrument (MIDI only)** in the backend selector to try
+the optional MuScriptor transcription model. The current pipeline remains the
+default and continues to produce its MusicXML preview, MIDI, and print/PDF
+output. MuScriptor uses its documented Python API to produce a multi-instrument
+MIDI file; this app does not currently convert that result to MusicXML or show a
+score preview. Its model is loaded only when a transcription is submitted with
+MuScriptor selected, and the first run downloads and caches the small model.
+
+In the same Python environment as the app, install the verified PyPI release:
+
+```
+python -m pip install "muscriptor==0.4.0"
+```
+
+MuScriptor brings its own Torch and NumPy requirements, which may affect the
+legacy pipeline's environment. Keep a copy of the working environment and
+check the package resolver's changes before using this optional backend; the
+combined dependency set has not been installed or tested here.
+
+Before using it, accept the model's **CC BY-NC 4.0** terms on the
+[MuScriptor small model page](https://huggingface.co/MuScriptor/muscriptor-small)
+and authenticate locally with `uvx hf auth login` (or configure `HF_TOKEN`
+using [Hugging Face's token settings](https://huggingface.co/settings/tokens)).
+Do not put a token in this project. The model weights are non-commercial;
+installing the MIT-licensed MuScriptor code does not change the weights' terms.
+
+This local experiment takes workflow inspiration from
+[NeuralSheet](https://github.com/bring-shrubbery/neural-sheet) (Apache-2.0
+application code) and [MuScriptor](https://github.com/muscriptor/muscriptor)
+(MIT code). No upstream source or assets are copied here. MuScriptor weights
+remain separately licensed CC BY-NC 4.0.
+
 ## Check
 
 ```

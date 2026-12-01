@@ -5,7 +5,8 @@ from pathlib import Path
 
 from flask import Flask, abort, jsonify, render_template, request, send_from_directory
 
-from transcribe import INSTRUMENTS, SOURCES, transcribe
+from transcribe import INSTRUMENTS, SOURCES
+from transcription_backends import BACKENDS, transcribe_with_backend
 
 JOBS = Path(tempfile.gettempdir()) / "sheetmusic_jobs"
 app = Flask(__name__)
@@ -14,7 +15,9 @@ app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024  # 500 MB, enough for phone
 
 @app.get("/")
 def index():
-    return render_template("index.html", instruments=list(INSTRUMENTS))
+    return render_template(
+        "index.html", instruments=list(INSTRUMENTS), backends=BACKENDS
+    )
 
 
 @app.post("/transcribe")
@@ -23,6 +26,9 @@ def run():
     name = request.form.get("instrument", "piano")
     if not f or not f.filename:
         return jsonify(error="Choose a file first."), 400
+    backend = request.form.get("backend", "legacy")
+    if backend not in BACKENDS:
+        return jsonify(error="Unknown transcription backend."), 400
     if name not in INSTRUMENTS:
         return jsonify(error="Unknown instrument."), 400
     source = request.form.get("source", "piano")
@@ -36,14 +42,14 @@ def run():
     out = JOBS / job
     out.mkdir(parents=True)
     src = out / ("input" + Path(f.filename).suffix.lower()[:10])  # never trust the uploaded name as a path
-    f.save(src)
     try:
-        info = transcribe(src, out, name, bpm, source)
+        f.save(src)
+        info = transcribe_with_backend(src, out, name, bpm, source, backend)
     except ValueError as e:
         return jsonify(error=str(e)), 422
     finally:
         src.unlink(missing_ok=True)
-    return jsonify(job=job, **info)
+    return jsonify(job=job, has_musicxml=(out / "score.musicxml").exists(), **info)
 
 
 @app.get("/jobs/<job>/<fname>")
